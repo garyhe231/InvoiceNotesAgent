@@ -1,59 +1,106 @@
 # Invoice Notes Auto-Population Agent
 
-A Claude-powered agent that automatically populates required invoice note fields for Flexport's top GR clients before invoice sharing.
+A Claude AI agent that automatically generates client-specific invoice notes for all shipments in a batch, replacing a manual lookup-and-type process across six different client formats.
 
-## Problem (Project Umbra finding 2.2)
+Part of the [Project Umbra](https://github.com/garyhe231/UmbraDashboard) freight automation suite.
 
-Operators must manually copy-paste structured data (shipment names, ports, rates, chassis days, FX rates, etc.) into the invoice notes section before sharing invoices. This is a blocker for autoshare across 6 major clients and costs significant operator time every week.
+---
 
-## What it does
+## The Problem
 
-1. **Loads manifest** — reads all pending shipments and each client's required note fields
-2. **Batch-populates notes** — fills the correct template for every shipment automatically
-3. **Exports CSV** — produces a review-ready spreadsheet of all generated notes
+Six clients require invoice notes in client-specific formats with specific fields before invoices can be shared. Operators manually look up the required fields for each shipment and type the note. With dozens of shipments per week across six clients, this is a significant source of manual work and inconsistency — and it blocks invoice autoshare.
 
-## Clients supported
+---
 
-| Client | Required Fields | Mode |
+## What It Does
+
+Five tools run in sequence:
+
+| Step | Tool | Output |
 |---|---|---|
-| Cisco | Shipment name, lane, service level, ACAS fee, in-bond fee, origin screening rate | Air |
-| Meraki | FlexID, service level, carrier, partner tag, GRI bundled, route | Ocean |
-| Climax Molybdenum | FlexID, gate-in date, container rate, chassis days, THS charge, lane ID | Ocean |
-| Extreme Networks | Shipment name, service level, carrier tag, partner tag, delivery ID, dest province | Air |
-| Rhode Skin | Shipment name, BOL number, dest port, storage free days, storage/leakage charges | Air |
-| Bosch | FlexID, delivery ID, entity, cartage rate, FX rate + currency + pickup date | Ocean |
+| 1 | `load_manifest` | Shipment list and per-client note configs (required fields + template) |
+| 2 | `lookup_shipment_data` | All structured fields for a single shipment, filtered to what that client needs |
+| 3 | `generate_invoice_note` | Fills the client's note template with the shipment's field values |
+| 4 | `populate_invoice_notes` | Batch: generates notes for all shipments, saves `output/populated_notes.json` |
+| 5 | `export_results` | Writes `output/invoice_notes_export.csv` for operator review |
 
-## Requirements
+---
+
+## Supported Clients
+
+Each client has a configured set of `required_fields` and a `note_template`. The agent fills the template with shipment data:
+
+| Client | Key fields in note |
+|---|---|
+| Cisco | Shipment name, lane, service level, ACAS fee, in-bond fee, origin screening rate |
+| Meraki | Flex ID, service level, carrier, partner tag, GRI bundled, route |
+| Climax | Flex ID, gate-in date, container rate, chassis days, THS charge, lane ID |
+| Extreme Networks | Shipment name, service level, carrier tag, partner tag, delivery ID, dest province |
+| Rhode Skin | Shipment name, BOL number, dest port, storage free days, storage/leakage charges |
+| Bosch | Flex ID, delivery ID, entity, cartage rate, FX rate + currency + pickup date |
+
+---
+
+## Output Files
 
 ```
-pip install anthropic
+output/
+├── invoice_notes_export.csv    # All generated notes — for review and copy-paste into system
+└── populated_notes.json        # Structured output with full field data
 ```
 
-AWS credentials with Bedrock access, or set `ANTHROPIC_API_KEY`.
+### `invoice_notes_export.csv` columns
+`flex_id`, `client`, `mode`, `awb`, `invoice_date`, `total_usd`, `fields_populated`, `invoice_note`
+
+---
 
 ## Usage
 
+### Requirements
+
 ```bash
-# Generate mock data + run agent
+pip3 install anthropic
+```
+
+### Run (generate mock data + run agent)
+
+```bash
 python3 run.py
-
-# Generate mock data only
-python3 run.py --mock
-
-# Run agent only (data must exist)
-python3 run.py --agent
 ```
 
-## Output
+### Other modes
 
-- `output/populated_notes.json` — all generated notes with metadata
-- `output/invoice_notes_export.csv` — operator review CSV
+```bash
+python3 run.py --mock    # generate mock manifest only
+python3 run.py --agent   # run agent only (data/manifest.json must exist)
+```
 
-## Project structure
+---
+
+## Mock Data
+
+`mock_data.py` generates `data/manifest.json` with ~18 shipments distributed across the six supported clients, each with all required fields pre-populated.
+
+---
+
+## Project Structure
 
 ```
-agent.py      — Claude tool-use agent loop
-tools.py      — load_manifest, lookup_shipment_data, generate_invoice_note, populate_invoice_notes, export_results
-mock_data.py  — generates 18 fake shipments across 6 clients
-run.py        — entry point
+InvoiceNotesAgent/
+├── agent.py        # Claude tool-use loop (Anthropic SDK / AWS Bedrock)
+├── tools.py        # 5 tool implementations
+├── mock_data.py    # Generates data/manifest.json with client configs
+└── run.py          # Entry point with --mock / --agent flags
 ```
+
+---
+
+## Auth
+
+Uses AWS Bedrock by default (no API key needed if AWS credentials are configured). Set `ANTHROPIC_API_KEY` to use the Anthropic API directly instead.
+
+---
+
+## Dashboard
+
+This agent is integrated into the [Project Umbra Dashboard](https://github.com/garyhe231/UmbraDashboard). The dashboard reads `output/invoice_notes_export.csv` and shows note counts by client with a truncated preview of each generated note.
